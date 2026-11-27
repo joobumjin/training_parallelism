@@ -1,0 +1,113 @@
+#! /bin/bash
+
+SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+
+user="cs1390-user"
+image_name=
+org="cs1390mlsys"
+
+container_runtime=docker
+platform=
+arch="`uname -m`"
+tag="latest"
+
+__check_platform()
+{
+    if test -z "$platform" -a \( "$arch" = "arm64" -o "$arch" = "aarch64" \);then
+        platform=linux/arm64
+        image_name="cs1390.arm"
+    elif test -z "$platform"; then
+        platform=linux/amd64
+        image_name="cs1390"
+    fi
+}
+
+__find_container_runtime()
+{
+    if $(which docker > /dev/null); then
+        if [ -n "$(docker --version | grep -i podman > /dev/null)" ];then
+            container_runtime=podman
+        else 
+            container_runtime=docker
+        fi
+    elif $(which podman > /dev/null); then
+        container_runtime=podman
+    else
+        container_runtime=docker
+    fi
+
+    if [ "$container_runtime" == "podman" ]; then
+        echo "Using podman as runtime"
+    fi
+}
+
+load_image()
+{
+    local target=
+    if [ "$platform" == "linux/amd64" ]; then
+        target="${org}/cs1390:${tag}"
+    elif [ "$platform" == "linux/arm64" ]; then
+        target="${org}/cs1390.arm:${tag}"
+    fi
+
+    echo "Trying to get image at ${target}"
+
+    $container_runtime pull "${target}"
+    $container_runtime tag "${target}" "${image_name}:${tag}"
+    $container_runtime rmi "${target}"
+}
+
+run_container()
+{
+    local mount_target="/home/cs1390-user"
+
+    echo "Run existing container"
+    echo "Mount $1 to target ${mount_target}"
+    echo "running with $2 cpu and $3 GB memory"
+
+    $container_runtime run -it --cpus="$2" -m="${3}g" --shm-size 2G --mount type=bind,source=$1,target=${mount_target} ${image_name} /bin/bash
+}
+
+main()
+{
+    __check_platform
+    __find_container_runtime
+
+    case $1 in
+        download)
+            load_image
+            ;;
+        run)
+            shift
+            local mount_dir=""
+            local cpu_num="4"
+            local memory_size="4"
+
+            while getopts ":s:c:m:" opt; do
+                case $opt in
+                    s) mount_dir="$OPTARG" ;;
+                    c) cpu_num="$OPTARG" ;;
+                    m) memory_size="${OPTARG}" ;;
+                    *)
+                        echo "Invalid option: -$OPTARG" >&2
+                        exit 1
+                        ;;
+                esac
+            done
+
+            if [ -z "$mount_dir" ]; then
+                mount_dir=${SCRIPT_DIR}
+            fi
+
+            run_container "$mount_dir" "$cpu_num" "$memory_size"
+            ;;
+
+        *)
+            echo "Usage: $0 {download|run -s [mount_dir] [-c cpu_num] [-m memory_size]}"
+            echo "if you did not specify the --src arguement, current directory will be mounted"
+            exit 1
+            ;;
+    esac
+}
+
+main $@

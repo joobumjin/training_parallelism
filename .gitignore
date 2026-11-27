@@ -1,0 +1,13 @@
+**/__pycache__/
+data/
+state_dicts/
+saved_tensors/
+
+.cache/
+.config/
+.DS_Store
+*/.DS_Store
+
+.python_history
+.vscode-server/
+.ssh/
